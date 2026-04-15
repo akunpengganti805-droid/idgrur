@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mafia Pro - Voting Execution</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #121212; color: white; text-align: center; margin: 0; padding: 20px; }
+        .card { background: #1e1e1e; padding: 20px; border-radius: 15px; margin-top: 10px; border: 1px solid #333; }
+        input { width: 85%; padding: 12px; margin: 5px 0; border-radius: 8px; border: 1px solid #444; background: #252525; color: white; }
+        button { background: #e74c3c; color: white; border: none; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: bold; width: 90%; margin: 5px 0; }
+        #news-bar { background: #f1c40f; color: black; padding: 12px; border-radius: 8px; font-weight: bold; margin-bottom: 10px; display: none; font-size: 18px; }
+        #vote-section { display: none; background: #8e44ad; padding: 15px; border-radius: 10px; margin-top: 10px; }
+        .target-btn { background: #34495e; color: white; padding: 10px; margin: 5px; border-radius: 5px; width: 45%; border: 1px solid #555; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px; }
+        th, td { border: 1px solid #444; padding: 6px; }
+        #night-overlay { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background: black; z-index: 1000; justify-content: center; align-items: center; flex-direction: column; }
+    </style>
+</head>
+<body>
+
+    <div id="night-overlay">
+        <h1>🌙 MALAM TIBA</h1>
+        <div id="action-area" style="display:none; background:#2c3e50; padding:20px; border-radius:15px; width:80%;">
+            <h3 id="action-title" style="color:#2ecc71;">AKSI MALAM</h3>
+            <p id="action-desc"></p>
+            <div id="target-list-night"></div>
+        </div>
+    </div>
+
+    <h2>🎭 MAFIA PRO ELITE</h2>
+    <div id="news-bar"></div>
+
+    <div id="login-screen" class="card">
+        <input type="text" id="playerName" placeholder="Nama Kamu">
+        <input type="text" id="roomID" placeholder="Kode Room">
+        <button onclick="requestJoin()">MINTA IZIN MASUK</button>
+        <hr>
+        <input type="password" id="adminCode" placeholder="Kode Admin">
+        <button style="background: #f1c40f; color: black;" onclick="loginAdmin()">PANEL ADMIN</button>
+    </div>
+
+    <div id="game-screen" class="card" style="display:none;">
+        <h3 id="display-nama"></h3>
+        <div id="role-display" style="font-size: 20px; color: #2ecc71; font-weight: bold;"></div>
+        <p id="life-status">Status: Hidup</p>
+
+        <div id="vote-section">
+            <h4>🗳️ VOTING: SIAPA MAFIANYA?</h4>
+            <div id="vote-list-pagi"></div>
+        </div>
+    </div>
+
+    <div id="admin-screen" class="card" style="display:none; border: 2px solid #f1c40f;">
+        <h3 style="color:#f1c40f;">🛠️ PANEL MODERATOR</h3>
+        <table id="admin-table">
+            <thead><tr><th>Nama</th><th>Peran</th><th>Status</th></tr></thead>
+            <tbody id="player-list-body"></tbody>
+        </table>
+        <hr>
+        <button onclick="kocokPeran()" style="background:#e67e22">1. ACAK PERAN & START</button>
+        <button onclick="ubahWaktu('malam')" style="background:#34495e">2. SET MALAM</button>
+        <button onclick="prosesPagi()" style="background:#27ae60">3. SET PAGI (UMUMKAN MATI)</button>
+        <button onclick="eksekusiVote()" style="background:#c0392b">4. UMUMKAN HASIL VOTE</button>
+        <button onclick="bersihkanRoom()" style="background:#555">RESET ROOM</button>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyDc5iqdMeIdsiNy6Z3Akij6JnWK0BBzxls",
+            authDomain: "mafia-a55b1.firebaseapp.com",
+            databaseURL: "https://mafia-a55b1-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "mafia-a55b1"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        let myName = "", myRoom = "", myRole = "", isAlive = true, isAdmin = false;
+
+        function speak(t) { const u = new SpeechSynthesisUtterance(t); u.lang = 'id-ID'; window.speechSynthesis.speak(u); }
+
+        function requestJoin() {
+            myName = document.getElementById('playerName').value.trim();
+            myRoom = document.getElementById('roomID').value.trim();
+            if(!myName || !myRoom) return;
+            db.ref(`rooms/${myRoom}/requests/${myName}`).set({ nama: myName });
+            db.ref(`rooms/${myRoom}/players/${myName}`).on('value', s => {
+                if(s.exists()) {
+                    document.getElementById('login-screen').style.display = "none";
+                    document.getElementById('game-screen').style.display = "block";
+                    document.getElementById('display-nama').innerText = myName;
+                    pantauServer();
+                }
+            });
+        }
+
+        function loginAdmin() {
+            myRoom = document.getElementById('roomID').value;
+            if(document.getElementById('adminCode').value === "faiz11") {
+                isAdmin = true;
+                document.getElementById('login-screen').style.display = "none";
+                document.getElementById('admin-screen').style.display = "block";
+                pantauServer();
+            }
+        }
+
+        function pantauServer() {
+            db.ref(`rooms/${myRoom}/waktu`).on('value', s => {
+                const w = s.val();
+                if(w === 'malam' && !isAdmin && isAlive) document.getElementById('night-overlay').style.display = 'flex';
+                else document.getElementById('night-overlay').style.display = 'none';
+                document.getElementById('vote-section').style.display = (w === 'pagi' && isAlive && !isAdmin) ? 'block' : 'none';
+                if(w === 'pagi') tampilkanDaftarVote();
+            });
+
+            db.ref(`rooms/${myRoom}/berita`).on('value', s => {
+                if(s.val()) {
+                    let b = document.getElementById('news-bar');
+                    b.style.display = "block"; b.innerText = s.val();
+                    speak(s.val());
+                }
+            });
+
+            if(!isAdmin) {
+                db.ref(`rooms/${myRoom}/players/${myName}`).on('value', s => {
+                    const d = s.val(); if(!d) return;
+                    if(d.status === "mati" && isAlive) {
+                        isAlive = false; 
+                        document.getElementById('life-status').innerHTML = "<b style='color:red'>ANDA MATI</b>";
+                    }
+                    if(d.role) document.getElementById('role-display').innerText = "Peran: " + d.role;
+                });
+            }
+
+            if(isAdmin) {
+                db.ref(`rooms/${myRoom}/players`).on('value', s => {
+                    let h = "";
+                    s.forEach(p => {
+                        h += `<tr><td>${p.key}</td><td>${p.val().role}</td><td>${p.val().status}</td></tr>`;
+                    });
+                    document.getElementById('player-list-body').innerHTML = h;
+                });
+                db.ref(`rooms/${myRoom}/requests`).on('value', s => {
+                    s.forEach(req => { if(confirm("Terima "+req.key+"?")) terima(req.key); });
+                });
+            }
+        }
+
+        function tampilkanDaftarVote() {
+            db.ref(`rooms/${myRoom}/players`).once('value', s => {
+                let h = "";
+                s.forEach(p => { if(p.val().status === 'hidup') h += `<button class="target-btn" onclick="vote('${p.key}')">${p.key}</button>`; });
+                document.getElementById('vote-list-pagi').innerHTML = h;
+            });
+        }
+
+        function vote(t) {
+            db.ref(`rooms/${myRoom}/votes/${t}`).once('value', s => {
+                db.ref(`rooms/${myRoom}/votes/${t}`).set((s.val() || 0) + 1);
+            });
+            document.getElementById('vote-list-pagi').innerHTML = "Voting Berhasil!";
+        }
+
+        function eksekusiVote() {
+            db.ref(`rooms/${myRoom}/votes`).once('value', s => {
+                if(!s.exists()) return alert("Belum ada voting!");
+                let votes = s.val();
+                let pemenang = Object.keys(votes).reduce((a, b) => votes[a] > votes[b] ? a : b);
+                
+                db.ref(`rooms/${myRoom}/players/${pemenang}`).once('value', ps => {
+                    let roleKorban = ps.val().role;
+                    let pesan = `${pemenang} telah tewas, dia adalah ${roleKorban}`;
+                    db.ref(`rooms/${myRoom}/players/${pemenang}`).update({ status: 'mati' });
+                    db.ref(`rooms/${myRoom}/berita`).set(pesan);
+                    db.ref(`rooms/${myRoom}/votes`).remove(); // Reset vote
+                });
+            });
+        }
+
+        function prosesPagi() {
+            db.ref(`rooms/${myRoom}/aksi`).once('value', s => {
+                const a = s.val() || {};
+                let targetMati = Object.values(a)[0] || "Tidak ada";
+                if(targetMati !== "Tidak ada") db.ref(`rooms/${myRoom}/players/${targetMati}`).update({status:'mati'});
+                db.ref(`rooms/${myRoom}`).update({ waktu: 'pagi', berita: "Berita: " + targetMati + " Terbunuh Semalam!", aksi: null });
+            });
+        }
+
+        function kocokPeran() {
+            db.ref(`rooms/${myRoom}/players`).once('value', s => {
+                let k = Object.keys(s.val()), r = ["MAFIA", "POLISI", "DOKTER", "WARGA", "MAFIA", "WARGA"].slice(0, k.length).sort(() => 0.5 - Math.random());
+                k.forEach((p, i) => db.ref(`rooms/${myRoom}/players/${p}`).update({ role: r[i], status: "hidup" }));
+                db.ref(`rooms/${myRoom}`).update({ waktu: 'pagi', berita: "Permainan Dimulai!", votes: null });
+            });
+        }
+
+        function terima(n) { db.ref(`rooms/${myRoom}/players/${n}`).set({ nama: n, status: "hidup", role: "Menunggu..." }); db.ref(`rooms/${myRoom}/requests/${n}`).remove(); }
+        function ubahWaktu(w) { db.ref(`rooms/${myRoom}/waktu`).set(w); }
+        function bersihkanRoom() { db.ref(`rooms/${myRoom}`).remove(); location.reload(); }
+    </script>
+</body>
+</html>
